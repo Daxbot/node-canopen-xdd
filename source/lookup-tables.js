@@ -6,7 +6,10 @@
 
 const { DataType, AccessType } = require('canopen-eds');
 
-/** Map from XDD element tag names to CANopen DataType values. */
+/**
+ * Map from XDD element tag names to CANopen DataType values.
+ * @type {Record<string, DataType>}
+ */
 const XDD_TO_DATATYPE = {
     BOOL:      DataType.BOOLEAN,
     CHAR:      DataType.INTEGER8,
@@ -29,7 +32,10 @@ const XDD_TO_DATATYPE = {
     BITSTRING: DataType.OCTET_STRING,
 };
 
-/** Map from CANopen DataType values to XDD element tag names. */
+/**
+ * Map from CANopen DataType values to XDD element tag names.
+ * @type {Record<number, string>}
+ */
 const DATATYPE_TO_XDD = {
     [DataType.BOOLEAN]:        'BOOL',
     [DataType.INTEGER8]:       'SINT',
@@ -48,7 +54,10 @@ const DATATYPE_TO_XDD = {
     [DataType.DOMAIN]:         'BITSTRING',
 };
 
-/** Map from XDD access attribute values to CANopen AccessType values. */
+/**
+ * Map from XDD access attribute values to CANopen AccessType values.
+ * @type {Record<string, AccessType>}
+ */
 const XDD_TO_ACCESS = {
     'readOnly':        AccessType.READ_ONLY,
     'read':            AccessType.READ_ONLY,
@@ -61,7 +70,10 @@ const XDD_TO_ACCESS = {
     'noAccess':        AccessType.READ_ONLY,
 };
 
-/** Map from CANopen AccessType values to XDD access attribute values. */
+/**
+ * Map from CANopen AccessType values to XDD access attribute values.
+ * @type {Record<string, string>}
+ */
 const ACCESS_TO_XDD = {
     [AccessType.READ_ONLY]:         'readOnly',
     [AccessType.READ_WRITE]:        'readWrite',
@@ -71,7 +83,10 @@ const ACCESS_TO_XDD = {
     [AccessType.CONSTANT]:          'const',
 };
 
-/** Map from baud rate numbers (bps) to XDD baud rate strings. */
+/**
+ * Map from baud rate numbers (bps) to XDD baud rate strings.
+ * @type {Record<number, string>}
+ */
 const BAUD_TO_XDD = {
     10000:   '10 Kbps',
     20000:   '20 Kbps',
@@ -83,7 +98,10 @@ const BAUD_TO_XDD = {
     1000000: '1000 Kbps',
 };
 
-/** Map from XDD baud rate strings to baud rate numbers (bps). */
+/**
+ * Map from XDD baud rate strings to baud rate numbers (bps).
+ * @type {Record<string, number>}
+ */
 const XDD_TO_BAUD = {
     '10 Kbps':   10000,
     '20 Kbps':   20000,

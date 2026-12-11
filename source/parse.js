@@ -9,6 +9,15 @@
  */
 
 const { XMLParser } = require('fast-xml-parser');
+
+/** @import { EdsEntry, EdsModel } from 'canopen-eds' */
+
+/**
+ * One XML element after _forceExplicitArray. The '$' member holds the
+ * attributes and the '_' member holds the text. Each other member is an
+ * array of the child elements with that tag name.
+ * @typedef {Record<string, *>} XmlNode
+ */
 const { ObjectType, AccessType, DataType } = require('canopen-eds');
 const { XDD_TO_DATATYPE, XDD_TO_ACCESS, XDD_TO_BAUD } = require('./lookup-tables');
 
@@ -17,6 +26,8 @@ const { XDD_TO_DATATYPE, XDD_TO_ACCESS, XDD_TO_BAUD } = require('./lookup-tables
 /**
  * Normalize a fast-xml-parser result to xml2js explicitArray:true style:
  * wrap all element values in arrays, leave '$' and '_' as plain values.
+ * @param {*} node - result of the XML parser, or a part of it.
+ * @returns {*}
  * @private
  */
 function _forceExplicitArray(node) {
@@ -44,6 +55,8 @@ function _forceExplicitArray(node) {
  * as-is, with no timezone conversion (reading a UTC instant with local
  * getters used to shift the date by a day for zones west of UTC).
  * Falls back to today's local date.
+ * @param {string|null|undefined} iso - xsd:date string.
+ * @returns {string}
  * @private
  */
 function _formatDate(iso) {
@@ -60,6 +73,8 @@ function _formatDate(iso) {
 /**
  * Convert an xsd:time string ("HH:MM[:SS][zone]") to an EDS "H:MMam/pm"
  * string. Purely textual — the wall-clock time is preserved as-is.
+ * @param {string|null|undefined} iso - xsd:time string.
+ * @returns {string}
  * @private
  */
 function _formatTime(iso) {
@@ -81,7 +96,11 @@ function _formatTime(iso) {
 
 // ─── Parameter helpers ────────────────────────────────────────────────────────
 
-/** @private */
+/**
+ * @param {XmlNode} param - parameter node.
+ * @returns {DataType|undefined}
+ * @private
+ */
 function _getDataTypeFromParam(param) {
     for (const tag of Object.keys(XDD_TO_DATATYPE)) {
         if (param[tag] !== undefined) {
@@ -91,7 +110,11 @@ function _getDataTypeFromParam(param) {
     return undefined;
 }
 
-/** @private */
+/**
+ * @param {XmlNode} param - parameter node.
+ * @returns {string}
+ * @private
+ */
 function _getLabelFromParam(param) {
     if (param.label && param.label[0]) {
         const lbl = param.label[0];
@@ -104,7 +127,11 @@ function _getLabelFromParam(param) {
     return '';
 }
 
-/** @private */
+/**
+ * @param {XmlNode} param - parameter node.
+ * @returns {string|undefined}
+ * @private
+ */
 function _getDefaultValueFromParam(param) {
     if (param.defaultValue && param.defaultValue[0]) {
         const attrs = param.defaultValue[0]['$'] || {};
@@ -113,7 +140,11 @@ function _getDefaultValueFromParam(param) {
     return undefined;
 }
 
-/** @private */
+/**
+ * @param {XmlNode} param - parameter node.
+ * @returns {{ lowLimit: string|undefined, highLimit: string|undefined }|undefined}
+ * @private
+ */
 function _getRangeFromParam(param) {
     if (!param.allowedValues || !param.allowedValues[0]) {
         return undefined;
@@ -133,8 +164,8 @@ function _getRangeFromParam(param) {
 
 /**
 * Extract all <q1:property> values from a parameter node into a plain map.
-* @param {object} param - parameter node (already _forceExplicitArray'd)
-* @returns {object} { name: value, ... }
+* @param {XmlNode|null|undefined} param - parameter node (already _forceExplicitArray'd)
+* @returns {Record<string, string>} { name: value, ... }
 * @private
 */
 function _getPropertiesFromParam(param) {
@@ -152,7 +183,14 @@ function _getPropertiesFromParam(param) {
 
 // ─── Entry builders ───────────────────────────────────────────────────────────
 
-/** Build a VAR/DOMAIN entry from CANopenObject/SubObject attrs + parameter. @private */
+/**
+ * Build a VAR/DOMAIN entry from CANopenObject/SubObject attrs + parameter.
+ * @param {Record<string, string>} attrs - attributes of the object element.
+ * @param {XmlNode|null|undefined} param - parameter node of the object.
+ * @param {ObjectType} objectType - VAR or DOMAIN.
+ * @returns {EdsEntry}
+ * @private
+ */
 function _buildVarEntry(attrs, param, objectType) {
     const name = (param && _getLabelFromParam(param)) || attrs.name || `Object_${attrs.index || attrs.subIndex}`;
 
@@ -223,7 +261,7 @@ function _buildVarEntry(attrs, param, objectType) {
  * Dates are stored as EDS-format strings ("MM-DD-YYYY", "H:MMam/pm").
  *
  * @param {string} xmlString - raw XDD file content.
- * @returns {object} EdsModel plain object.
+ * @returns {EdsModel} EdsModel plain object.
  * @throws {Error} if the file is not a valid XDD.
  */
 function parseXdd(xmlString) {

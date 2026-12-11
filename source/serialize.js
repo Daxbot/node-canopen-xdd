@@ -9,6 +9,8 @@
  */
 
 const { ObjectType, countRxTxPdo } = require('canopen-eds');
+
+/** @import { EdsEntry, EdsModel } from 'canopen-eds' */
 const { DATATYPE_TO_XDD, ACCESS_TO_XDD, BAUD_TO_XDD } = require('./lookup-tables');
 
 // ─── Conversion helpers ───────────────────────────────────────────────────────
@@ -18,6 +20,8 @@ const { DATATYPE_TO_XDD, ACCESS_TO_XDD, BAUD_TO_XDD } = require('./lookup-tables
  * ("YYYY-MM-DD"). Purely textual — the calendar date is preserved as-is,
  * with no timezone conversion (a UTC round-trip here used to shift the
  * date by a day for zones west of UTC). Falls back to today's local date.
+ * @param {string|null|undefined} dateStr - EDS date string.
+ * @returns {string}
  * @private
  */
 function _isoDate(dateStr) {
@@ -35,6 +39,8 @@ function _isoDate(dateStr) {
  * Convert an EDS time string ("H:MMam/pm") to an xsd:time string
  * ("HH:MM:SS", no timezone — wall-clock time preserved as-is).
  * Falls back to midnight.
+ * @param {string|null|undefined} timeStr - EDS time string.
+ * @returns {string}
  * @private
  */
 function _isoTime(timeStr) {
@@ -49,6 +55,8 @@ function _isoTime(timeStr) {
 /**
  * Convert a hex string (e.g. '0x00000001') or decimal string / number
  * to a JavaScript number.
+ * @param {*} s - number, bigint or string.
+ * @returns {number}
  * @private
  */
 function _parseNum(s) {
@@ -69,7 +77,11 @@ function _parseNum(s) {
 
 // ─── XML helpers ──────────────────────────────────────────────────────────────
 
-/** @private */
+/**
+ * @param {*} value - value to write as XML text or as an attribute.
+ * @returns {string}
+ * @private
+ */
 function _xmlEscape(value) {
     return String(value)
         .replace(/&/g, '&amp;')
@@ -78,7 +90,11 @@ function _xmlEscape(value) {
         .replace(/>/g, '&gt;');
 }
 
-/** @private */
+/**
+ * @param {string|number|bigint|null|undefined} value
+ * @returns {string|undefined}
+ * @private
+ */
 function _formatDefaultValue(value) {
     if (value === undefined || value === null || value === '') {
         return undefined;
@@ -103,7 +119,7 @@ function _formatDefaultValue(value) {
  *
  * The parser keeps the XDD value (no, default, optional, TPDO, RPDO) as a
  * string. An EDS file has only a boolean, so true becomes optional.
- * @param {boolean|string|undefined} pdoMapping
+ * @param {EdsEntry['pdoMapping']} pdoMapping
  * @returns {string}
  * @private
  */
@@ -118,6 +134,8 @@ function _pdoMappingAttr(pdoMapping) {
  * Build CANopenNode custom <q1:property> tags for an entry.
  * - CO_stringLengthMin (model `stringLength`): minimum string buffer size.
  * - CO_storageGroup (model `storageLocation`): storage group, top-level objects only.
+ * @param {EdsEntry} entry
+ * @returns {string}
  * @private
  */
 function _buildPropertiesXml(entry) {
@@ -131,7 +149,12 @@ function _buildPropertiesXml(entry) {
     return xml;
 }
 
-/** @private */
+/**
+ * @param {string} uid - unique ID of the parameter.
+ * @param {EdsEntry} entry
+ * @returns {string}
+ * @private
+ */
 function _buildVarParameterXml(uid, entry) {
     const accessStr = ACCESS_TO_XDD[entry.accessType] || 'readWrite';
     const dataTag   = DATATYPE_TO_XDD[entry.dataType] || 'UDINT';
@@ -167,7 +190,13 @@ function _buildVarParameterXml(uid, entry) {
           </q1:parameter>`;
 }
 
-/** @private */
+/**
+ * @param {string} uid - unique ID of the parameter.
+ * @param {EdsEntry} entry
+ * @param {string} typeUid - unique ID of the array or struct type.
+ * @returns {string}
+ * @private
+ */
 function _buildRefParameterXml(uid, entry, typeUid) {
     const label = _xmlEscape(entry.parameterName || '');
     const propsXml = _buildPropertiesXml(entry);
@@ -177,7 +206,12 @@ function _buildRefParameterXml(uid, entry, typeUid) {
           </q1:parameter>`;
 }
 
-/** @private */
+/**
+ * @param {string} uid - unique ID of the array type.
+ * @param {EdsEntry} entry
+ * @returns {string}
+ * @private
+ */
 function _buildArrayTypeDefXml(uid, entry) {
     const name   = _xmlEscape(entry.parameterName || '');
     const subs   = entry.subObjects || {};
@@ -197,7 +231,13 @@ function _buildArrayTypeDefXml(uid, entry) {
           </q1:array>`;
 }
 
-/** @private */
+/**
+ * @param {string} uid - unique ID of the struct type.
+ * @param {EdsEntry} entry
+ * @param {string} indexHex - object index as 4 hex digits.
+ * @returns {string}
+ * @private
+ */
 function _buildStructTypeDefXml(uid, entry, indexHex) {
     const name             = _xmlEscape(entry.parameterName || '');
     const subs             = entry.subObjects || {};
@@ -231,7 +271,7 @@ ${varDecls.join('\n')}
  * Accepts the same nested EdsModel shape as returned by {@link parseXdd}
  * and by `canopen-eds`.parseEds.
  *
- * @param {object} model    - EdsModel (nested fileInfo / deviceInfo).
+ * @param {EdsModel} model  - EdsModel (nested fileInfo / deviceInfo).
  * @param {string} [outputFileName] - override the fileName attribute in XML.
  * @returns {string} XDD XML content.
  */

@@ -8,6 +8,35 @@
 
 const { ObjectType, DataType } = require('canopen-eds');
 
+/** @import { Eds, EdsEntry, EdsModel } from 'canopen-eds' */
+
+/**
+ * The C properties of one CANopen data type and default value.
+ * @typedef {object} DataProperties
+ * @property {string} cType - C type name, for example 'uint16_t'.
+ * @property {string} cTypeArray - array suffix of the C declaration, for example '[8]'.
+ * @property {string} cTypeArray0 - index of the first array element, '[0]' or ''.
+ * @property {boolean} cTypeMultibyte - true if the type has more than one byte.
+ * @property {boolean} cTypeString - true for a string type.
+ * @property {number} length - data length in bytes.
+ * @property {string|null} cValue - C initializer, or null if there is no default value.
+ */
+
+/**
+ * The parts of OD.h and OD.c that prepareData makes from the model.
+ * @typedef {object} PreparedData
+ * @property {Record<string, number>} ODCnt - number of objects by counter name.
+ * @property {Record<string, number>} ODArrSize - array size by index (hex digits).
+ * @property {string[]} ODStorageGroups - names of the storage groups in use.
+ * @property {Record<string, string[]>} groupFields - struct field lines by storage group.
+ * @property {Record<string, string[]>} groupInits - initializer lines by storage group.
+ * @property {string[]} ODObjs_t - field lines of the ODObjs_t struct.
+ * @property {string[]} ODObjs - initializer lines of the ODObjs variable.
+ * @property {string[]} ODList - lines of the OD_entry_t list.
+ * @property {string[]} ODDefines - lines of the short entry macros.
+ * @property {string[]} ODDefinesLong - lines of the entry macros with names.
+ */
+
 /**
  * Convert parameter name to valid C identifier
  * @param {string} name - parameter name
@@ -63,10 +92,10 @@ function makeCName(name) {
 /**
  * Get C data type properties from CANopen data type
  * @param {DataType} dataType - CANopen data type
- * @param {*} defaultValue - default value
+ * @param {string|number|null|undefined} defaultValue - default value
  * @param {number} stringLength - string length for string types
  * @param {string} indexH - index in hex for error reporting
- * @returns {object} data properties
+ * @returns {DataProperties} data properties
  * @private
  */
 function getDataProperties(dataType, defaultValue, stringLength, indexH) {
@@ -349,7 +378,7 @@ function getDataProperties(dataType, defaultValue, stringLength, indexH) {
 
 /**
  * Get OD entry attributes based on access types and data properties
- * @param {object} entry - OD entry (needs accessType)
+ * @param {EdsEntry} entry - OD entry (needs accessType)
  * @param {boolean} cTypeMultibyte - is multibyte type
  * @param {boolean} cTypeString - is string type
  * @param {string|null} pdoFlag - PDO attribute string or null
@@ -386,7 +415,7 @@ function getAttributes(entry, cTypeMultibyte, cTypeString, pdoFlag) {
 /**
  * Derive the PDO attribute flag for an object index.
  * @param {number} index - object index
-* @param {boolean|string} pdoMapping - pdoMapping flag from EDS/XDD (string direction or boolean)
+* @param {EdsEntry['pdoMapping']} pdoMapping - pdoMapping flag from EDS/XDD (string direction or boolean)
  * @param {Set<number>} tpdoMapped - indices found in TPDO mapping objects
  * @param {Set<number>} rpdoMapped - indices found in RPDO mapping objects
  * @returns {string|null}
@@ -431,8 +460,8 @@ function groupNames(odname, group) {
 
 /**
  * Prepare data structure from EDS for export
- * @param {Eds} eds - EDS object
- * @returns {object} prepared data
+ * @param {{ _model: EdsModel }} eds - EDS object
+ * @returns {PreparedData} prepared data
  * @private
  */
 function prepareData(eds) {
@@ -723,7 +752,7 @@ function prepareData(eds) {
 
 /**
  * Export EDS to CANopenNode OD.h and OD.c file contents.
-* @param {Eds|object} eds - EDS/XDD object to export (Eds instance or plain model)
+ * @param {Eds|EdsModel} eds - EDS/XDD object to export (Eds instance or plain model)
  * @param {string} [filename] - base filename (no extension) used in #include and guards
  * @returns {{ header: string, source: string }}
  */
@@ -741,10 +770,10 @@ function exportOD(eds, filename = 'OD') {
 
 /**
  * Build OD.h file content.
- * @param filename
- * @param odname
- * @param eds
- * @param prepared
+ * @param {string} filename - base filename (no extension).
+ * @param {string} odname - OD prefix (e.g. 'OD').
+ * @param {{ _model: EdsModel }} eds - EDS object.
+ * @param {PreparedData} prepared - result of prepareData.
  * @private
  * @returns {string}
  */
@@ -928,9 +957,9 @@ extern ${odname}_ATTR_OD OD_t *${odname};
 
 /**
  * Build OD.c file content.
- * @param filename
- * @param odname
- * @param prepared
+ * @param {string} filename - base filename (no extension).
+ * @param {string} odname - OD prefix (e.g. 'OD').
+ * @param {PreparedData} prepared - result of prepareData.
  * @private
  * @returns {string}
  */
@@ -1015,4 +1044,4 @@ OD_t *${odname} = &_${odname};`);
     return lines.join('\n') + '\n';
 }
 
-module.exports = exports = { exportOD };
+module.exports = { exportOD };
