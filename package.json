@@ -3,9 +3,18 @@
   "version": "0.4.4",
   "description": "Browser-compatible CANopen XDD (XML Device Description) parse and serialize",
   "main": "index.js",
+  "types": "types/index.d.ts",
+  "files": [
+    "index.js",
+    "source",
+    "types"
+  ],
   "scripts": {
     "test": "mocha test/",
-    "lint": "eslint ."
+    "test:types": "npm run types && tsc -p test/types/tsconfig.json",
+    "lint": "eslint .",
+    "types": "tsc -p tsconfig.json",
+    "prepack": "npm run types"
   },
   "keywords": [
     "canopen",
@@ -23,7 +32,7 @@
   },
   "homepage": "https://daxbot.com/open-source",
   "dependencies": {
-    "canopen-eds": "^0.7.2",
+    "canopen-eds": "^0.7.3",
     "fast-xml-parser": "^5.0.0"
   },
   "devDependencies": {
@@ -31,6 +40,7 @@
     "eslint": "^8.57.1",
     "eslint-plugin-mocha": "^9.0.0",
     "eslint-plugin-node": "^11.1.0",
-    "mocha": "^10.3.0"
+    "mocha": "^10.3.0",
+    "typescript": "~5.9.3"
   }
 }
