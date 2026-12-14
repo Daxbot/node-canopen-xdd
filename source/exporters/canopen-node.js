@@ -437,10 +437,12 @@ function getDataProperties(dataType, defaultValue, stringLength, indexH) {
             }
 
             case DataType.UNICODE_STRING:
-                // An array of UNSIGNED16, one for each UTF-16 code unit. It
-                // gets no ODA_STR, because the CANopenNode SDO server then
-                // ends the value at the first zero byte (strlen), which cuts
-                // a UTF-16 string. A write must then have the full length.
+                // An array of UNSIGNED16, one for each UTF-16 code unit.
+                // CiA 301 defines it with the same array model as
+                // VISIBLE_STRING, so it also gets ODA_STR. ODA_MB marks the
+                // units as 16 bits wide. A string of bytes never has ODA_MB.
+                props.cTypeString = true;
+                props.cTypeMultibyte = true;
                 if (valueDefined || stringLength > 0) {
                     const units = [];
                     if (valueDefined) {

@@ -70,6 +70,7 @@ describe('exportOD', function () {
         expect(out.dataOrig).to.not.equal('NULL');
         expect(out.dataLength).to.equal(8);
         expect(bytes(out.init)).to.deep.equal([0x48, 0x69, 0, 0, 0]);
+        expect(out.attribute.split(' | ')).to.include.members(['ODA_STR', 'ODA_MB']);
     });
 
     it('lets SDO read a const object, and not write it', function () {
