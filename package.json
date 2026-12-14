@@ -32,7 +32,7 @@
   },
   "homepage": "https://daxbot.com/open-source",
   "dependencies": {
-    "canopen-eds": "^0.8.0",
+    "canopen-eds": "^0.8.1",
     "fast-xml-parser": "^5.0.0"
   },
   "devDependencies": {
