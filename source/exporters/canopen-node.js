@@ -90,6 +90,163 @@ function makeCName(name) {
 }
 
 /**
+ * Byte length of the types that CANopenNode stores as a uint8_t array.
+ * @type {Record<number, number>}
+ * @see CiA301 "Data types" (§7.1)
+ * @private
+ */
+const BYTE_ARRAY_LENGTH = {
+    [DataType.INTEGER24]: 3,
+    [DataType.INTEGER40]: 5,
+    [DataType.INTEGER48]: 6,
+    [DataType.INTEGER56]: 7,
+    [DataType.UNSIGNED24]: 3,
+    [DataType.UNSIGNED40]: 5,
+    [DataType.UNSIGNED48]: 6,
+    [DataType.UNSIGNED56]: 7,
+    [DataType.TIME_OF_DAY]: 6,
+    [DataType.TIME_DIFFERENCE]: 6,
+};
+
+/** Milliseconds in one day. @private */
+const MS_PER_DAY = 86400000n;
+
+/** Milliseconds from 1970-01-01 to 1984-01-01, the CANopen epoch. @private */
+const EPOCH_1984 = 441763200000n;
+
+/**
+ * Format an unsigned integer as a C hexadecimal constant.
+ * @param {bigint} value - the value.
+ * @param {number} digits - least number of hexadecimal digits.
+ * @returns {string} for example 0x0600.
+ * @private
+ */
+function hexValue(value, digits) {
+    return '0x' + value.toString(16).toUpperCase().padStart(digits, '0');
+}
+
+/**
+ * Parse an integer default value.
+ *
+ * CiA 306 permits a decimal, a hexadecimal (0x prefix) or an octal (leading
+ * 0) number, and the formula $NODEID+number. CANopenNode adds the node-ID
+ * to the pre-defined COB-IDs when it starts, so the $NODEID term is
+ * dropped and the OD gets the base value, for example 0x600.
+ * @param {string|number|bigint} value - the default value.
+ * @returns {bigint} the integer.
+ * @throws {Error} if the value is not an integer.
+ * @see CiA306 "Entry value interpretation" (§4.3)
+ * @private
+ */
+function parseInteger(value) {
+    if (typeof value === 'bigint') {
+        return value;
+    }
+    if (typeof value === 'number') {
+        if (!Number.isInteger(value)) {
+            throw new Error(`${value} is not an integer`);
+        }
+        return BigInt(value);
+    }
+
+    let sum = 0n;
+    for (let term of String(value).split('+')) {
+        term = term.trim();
+        if (/^\$NODEID$/i.test(term)) {
+            continue;
+        }
+        if (term === '' && sum === 0n) {
+            continue;   // a leading sign
+        }
+
+        const match = term.match(/^(-?)\s*(0x[0-9a-f]+|0[0-7]*|[1-9][0-9]*)[UL]*$/i);
+        if (!match) {
+            throw new Error(`${value} is not an integer`);
+        }
+
+        let digits = match[2];
+        if (/^0[0-7]+$/.test(digits)) {
+            digits = '0o' + digits.slice(1);
+        }
+        sum += (match[1] === '-') ? -BigInt(digits) : BigInt(digits);
+    }
+
+    return sum;
+}
+
+/**
+ * Parse the default value of an OCTET_STRING. CiA 306 writes it as
+ * hexadecimal bytes with no 0x prefix. A 0x prefix and white space between
+ * the bytes are also accepted.
+ * @param {string} value - the default value.
+ * @returns {number[]} the bytes.
+ * @throws {Error} if the value is not hexadecimal bytes.
+ * @see CiA306 "Entry value interpretation" (§4.3)
+ * @private
+ */
+function parseOctets(value) {
+    const hex = String(value).trim().replace(/^0x/i, '').replace(/\s+/g, '');
+    if (!/^([0-9a-f]{2})*$/i.test(hex)) {
+        throw new Error(`${value} is not a sequence of hexadecimal bytes`);
+    }
+
+    const bytes = [];
+    for (let i = 0; i < hex.length; i += 2) {
+        bytes.push(parseInt(hex.slice(i, i + 2), 16));
+    }
+    return bytes;
+}
+
+/**
+ * Make the 48-bit raw value of a time: milliseconds in the low 32 bits and
+ * days in the high 16 bits.
+ * @param {bigint} ms - the time in milliseconds.
+ * @returns {bigint} the raw value.
+ * @see CiA301 "Time of day" (§7.1.6.5)
+ * @private
+ */
+function timeToRaw(ms) {
+    if (ms < 0n) {
+        ms = 0n;
+    }
+    return ((ms / MS_PER_DAY) << 32n) | (ms % MS_PER_DAY);
+}
+
+/**
+ * Parse the default value of a TIME_OF_DAY. CiA 306 does not give a form.
+ * An integer is the raw 48-bit value, as CANopenEditor writes it. Other
+ * text is a date, as node-canopen writes it, for example
+ * 2026-01-01T00:00:00.000Z.
+ * @param {string|number} value - the default value.
+ * @returns {bigint} the raw value.
+ * @throws {Error} if the value is not an integer or a date.
+ * @private
+ */
+function parseTimeOfDay(value) {
+    if (/^\s*(0x[0-9a-f]+|[0-9]+)\s*$/i.test(String(value))) {
+        return BigInt.asUintN(48, parseInteger(value));
+    }
+
+    const ms = Date.parse(String(value));
+    if (Number.isNaN(ms)) {
+        throw new Error(`${value} is not a date`);
+    }
+    return timeToRaw(BigInt(ms) - EPOCH_1984);
+}
+
+/**
+ * Parse the default value of a TIME_DIFFERENCE. CiA 306 does not give a
+ * form. The value is a number of milliseconds, as node-canopen writes it.
+ * @param {string|number} value - the default value.
+ * @returns {bigint} the raw value.
+ * @see CiA301 "Time difference" (§7.1.6.6)
+ * @private
+ */
+function parseTimeDifference(value) {
+    return timeToRaw(parseInteger(value));
+}
+
+/**
  * Get C data type properties from CANopen data type
  * @param {DataType} dataType - CANopen data type
  * @param {string|number|null|undefined} defaultValue - default value
@@ -109,31 +266,8 @@ function getDataProperties(dataType, defaultValue, stringLength, indexH) {
         cValue: null
     };
 
-    let valueDefined = defaultValue !== undefined && defaultValue !== null && defaultValue !== '';
-    let nobase = 10;
-
-    if (valueDefined && ![
-        DataType.VISIBLE_STRING,
-        DataType.UNICODE_STRING,
-        DataType.OCTET_STRING
-    ].includes(dataType)) {
-        const trimmed = String(defaultValue).trim();
-
-        if (trimmed.toUpperCase().includes('$NODEID')) {
-            const cleaned = trimmed.toUpperCase()
-                .replace('$NODEID', '')
-                .replace(/\+/g, '')
-                .trim() || '0';
-            defaultValue = cleaned;
-        }
-
-        if (/^0[xX][0-9a-fA-F]+[UL]*$/.test(trimmed)) {
-            nobase = 16;
-            defaultValue = trimmed.replace(/[UL]/g, '');
-        } else if (/^0[0-7]+$/.test(trimmed)) {
-            nobase = 8;
-        }
-    }
+    const valueDefined = defaultValue !== undefined && defaultValue !== null && defaultValue !== '';
+    const int = () => parseInteger(defaultValue);
 
     try {
         switch (dataType) {
@@ -151,7 +285,7 @@ function getDataProperties(dataType, defaultValue, stringLength, indexH) {
                 props.length = 1;
                 props.cType = 'int8_t';
                 if (valueDefined) {
-                    props.cValue = String(parseInt(defaultValue, nobase));
+                    props.cValue = String(int());
                 }
 
                 break;
@@ -161,7 +295,7 @@ function getDataProperties(dataType, defaultValue, stringLength, indexH) {
                 props.cType = 'int16_t';
                 props.cTypeMultibyte = true;
                 if (valueDefined) {
-                    props.cValue = String(parseInt(defaultValue, nobase));
+                    props.cValue = String(int());
                 }
 
                 break;
@@ -171,7 +305,7 @@ function getDataProperties(dataType, defaultValue, stringLength, indexH) {
                 props.cType = 'int32_t';
                 props.cTypeMultibyte = true;
                 if (valueDefined) {
-                    props.cValue = String(parseInt(defaultValue, nobase));
+                    props.cValue = String(int());
                 }
 
                 break;
@@ -181,7 +315,7 @@ function getDataProperties(dataType, defaultValue, stringLength, indexH) {
                 props.cType = 'int64_t';
                 props.cTypeMultibyte = true;
                 if (valueDefined) {
-                    props.cValue = String(parseInt(defaultValue, nobase));
+                    props.cValue = String(int());
                 }
 
                 break;
@@ -190,7 +324,7 @@ function getDataProperties(dataType, defaultValue, stringLength, indexH) {
                 props.length = 1;
                 props.cType = 'uint8_t';
                 if (valueDefined) {
-                    props.cValue = '0x' + parseInt(defaultValue, nobase).toString(16).padStart(2, '0').toUpperCase();
+                    props.cValue = hexValue(BigInt.asUintN(8, int()), 2);
                 }
 
                 break;
@@ -200,7 +334,7 @@ function getDataProperties(dataType, defaultValue, stringLength, indexH) {
                 props.cType = 'uint16_t';
                 props.cTypeMultibyte = true;
                 if (valueDefined) {
-                    props.cValue = '0x' + parseInt(defaultValue, nobase).toString(16).padStart(4, '0').toUpperCase();
+                    props.cValue = hexValue(BigInt.asUintN(16, int()), 4);
                 }
 
                 break;
@@ -210,7 +344,7 @@ function getDataProperties(dataType, defaultValue, stringLength, indexH) {
                 props.cType = 'uint32_t';
                 props.cTypeMultibyte = true;
                 if (valueDefined) {
-                    props.cValue = '0x' + parseInt(defaultValue, nobase).toString(16).padStart(8, '0').toUpperCase();
+                    props.cValue = hexValue(BigInt.asUintN(32, int()), 8);
                 }
 
                 break;
@@ -220,7 +354,7 @@ function getDataProperties(dataType, defaultValue, stringLength, indexH) {
                 props.cType = 'uint64_t';
                 props.cTypeMultibyte = true;
                 if (valueDefined) {
-                    props.cValue = '0x' + parseInt(defaultValue, nobase).toString(16).padStart(16, '0').toUpperCase();
+                    props.cValue = hexValue(BigInt.asUintN(64, int()), 16);
                 }
 
                 break;
@@ -284,27 +418,14 @@ function getDataProperties(dataType, defaultValue, stringLength, indexH) {
                 break;
 
             case DataType.OCTET_STRING: {
-                // Determine byte length: prefer explicit stringLength, then parse hex default
-                let len = stringLength > 0 ? stringLength : 0;
-                if (!len && valueDefined) {
-                    const val = String(defaultValue).trim();
-                    if (/^0[xX][0-9a-fA-F]+$/.test(val)) {
-                        len = Math.max(1, Math.ceil((val.length - 2) / 2));
-                    } else {
-                        len = 1;
-                    }
-                }
+                // CiA 306 writes an octet string as hexadecimal bytes with
+                // no 0x prefix, for example 01a1053c.
+                const data = valueDefined ? parseOctets(defaultValue) : [];
+                const len = Math.max(data.length, stringLength > 0 ? stringLength : 0);
                 if (len > 0) {
                     const bytes = [];
-                    if (valueDefined) {
-                        const val = String(defaultValue).trim();
-                        let hexStr = /^0[xX]/.test(val) ? val.slice(2) : parseInt(val, 10).toString(16);
-                        hexStr = hexStr.padStart(len * 2, '0');
-                        for (let i = 0; i < len; i++) {
-                            bytes.push('0x' + hexStr.slice(i * 2, i * 2 + 2).toUpperCase());
-                        }
-                    } else {
-                        for (let i = 0; i < len; i++) bytes.push('0x00');
+                    for (let i = 0; i < len; i++) {
+                        bytes.push(hexValue(BigInt(data[i] ?? 0), 2));
                     }
                     props.cType = 'uint8_t';
                     props.cTypeArray = `[${len}]`;
@@ -315,6 +436,34 @@ function getDataProperties(dataType, defaultValue, stringLength, indexH) {
                 break;
             }
 
+            case DataType.UNICODE_STRING:
+                // An array of UNSIGNED16, one for each UTF-16 code unit. It
+                // gets no ODA_STR, because the CANopenNode SDO server then
+                // ends the value at the first zero byte (strlen), which cuts
+                // a UTF-16 string. A write must then have the full length.
+                if (valueDefined || stringLength > 0) {
+                    const units = [];
+                    if (valueDefined) {
+                        const str = String(defaultValue);
+                        for (let i = 0; i < str.length; i++) {
+                            units.push(hexValue(BigInt(str.charCodeAt(i)), 4));
+                        }
+                    }
+
+                    while (units.length < stringLength) {
+                        units.push('0');
+                    }
+
+                    const len = units.length;
+                    units.push('0');
+                    props.length = len * 2;
+                    props.cType = 'uint16_t';
+                    props.cTypeArray = `[${len + 1}]`;
+                    props.cTypeArray0 = '[0]';
+                    props.cValue = `{${units.join(', ')}}`;
+                }
+                break;
+
             case DataType.DOMAIN:
                 break;
 
@@ -322,46 +471,31 @@ function getDataProperties(dataType, defaultValue, stringLength, indexH) {
             case DataType.INTEGER40:
             case DataType.INTEGER48:
             case DataType.INTEGER56:
-                if (dataType === DataType.INTEGER24) {
-                    props.length = 3;
-                } else if (dataType === DataType.INTEGER40) {
-                    props.length = 5;
-                } else if (dataType === DataType.INTEGER48) {
-                    props.length = 6;
-                } else {
-                    props.length = 7;
-                }
-                if (valueDefined) {
-                    const val = BigInt(parseInt(defaultValue, nobase));
-                    const bytes = [];
-                    for (let i = 0; i < props.length; i++) {
-                        bytes.push('0x' + ((val >> BigInt(8 * i)) & BigInt(0xFF)).toString(16).padStart(2, '0').toUpperCase());
-                    }
-
-                    props.cType = 'uint8_t';
-                    props.cTypeArray = `[${props.length}]`;
-                    props.cTypeArray0 = '[0]';
-                    props.cValue = `{${bytes.join(', ')}}`;
-                }
-                break;
-
             case DataType.UNSIGNED24:
             case DataType.UNSIGNED40:
             case DataType.UNSIGNED48:
             case DataType.UNSIGNED56:
             case DataType.TIME_OF_DAY:
             case DataType.TIME_DIFFERENCE:
-                props.length = dataType === DataType.UNSIGNED24 ? 3 : dataType === DataType.UNSIGNED40 ? 5 : 6;
+                props.length = BYTE_ARRAY_LENGTH[dataType];
+                props.cType = 'uint8_t';
+                props.cTypeArray = `[${props.length}]`;
+                props.cTypeArray0 = '[0]';
                 if (valueDefined) {
-                    const val = BigInt(parseInt(defaultValue, nobase));
-                    const bytes = [];
-                    for (let i = 0; i < props.length; i++) {
-                        bytes.push('0x' + ((val >> BigInt(8 * i)) & BigInt(0xFF)).toString(16).padStart(2, '0').toUpperCase());
+                    let val;
+                    if (dataType === DataType.TIME_OF_DAY) {
+                        val = parseTimeOfDay(defaultValue);
+                    } else if (dataType === DataType.TIME_DIFFERENCE) {
+                        val = parseTimeDifference(defaultValue);
+                    } else {
+                        val = BigInt.asUintN(8 * props.length, int());
                     }
 
-                    props.cType = 'uint8_t';
-                    props.cTypeArray = `[${props.length}]`;
-                    props.cTypeArray0 = '[0]';
+                    const bytes = [];
+                    for (let i = 0; i < props.length; i++) {
+                        bytes.push(hexValue((val >> BigInt(8 * i)) & 0xFFn, 2));
+                    }
+
                     props.cValue = `{${bytes.join(', ')}}`;
                 }
                 break;
@@ -388,7 +522,12 @@ function getDataProperties(dataType, defaultValue, stringLength, indexH) {
 function getAttributes(entry, cTypeMultibyte, cTypeString, pdoFlag) {
     const attributes = [];
 
-    const accessType = entry.accessType || 'ro';
+    // CiA 306: const is a constant value, which SDO can read. CANopenNode
+    // aborts a write to it with "attempt to write a read only object".
+    let accessType = entry.accessType || 'ro';
+    if (accessType === 'const') {
+        accessType = 'ro';
+    }
     if (accessType.includes('r') && accessType.includes('w')) {
         attributes.push('ODA_SDO_RW');
     } else if (accessType.includes('r')) {
