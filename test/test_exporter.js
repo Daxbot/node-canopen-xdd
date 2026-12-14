@@ -65,6 +65,19 @@ describe('exportOD', function () {
         expect(bytes(out.init)).to.deep.equal([1, 2, 3, 4, 5, 6, 7, 8]);
     });
 
+    it('gives an odd number of OCTET_STRING digits a leading zero', function () {
+        const zero = exportVar({ dataType: DataType.OCTET_STRING, defaultValue: '0' });
+        expect(zero.dataLength).to.equal(1);
+        expect(bytes(zero.init)).to.deep.equal([0]);
+
+        const out = exportVar({ dataType: DataType.OCTET_STRING, defaultValue: '0x102' });
+        expect(bytes(out.init)).to.deep.equal([0x01, 0x02]);
+    });
+
+    it('does not read an OCTET_STRING that is not hexadecimal', function () {
+        expect(() => exportVar({ dataType: DataType.OCTET_STRING, defaultValue: 'xyz' })).to.throw();
+    });
+
     it('gives a UNICODE_STRING storage', function () {
         const out = exportVar({ dataType: DataType.UNICODE_STRING, defaultValue: 'Hi', stringLength: 4 });
         expect(out.dataOrig).to.not.equal('NULL');

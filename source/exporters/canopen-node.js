@@ -177,15 +177,19 @@ function parseInteger(value) {
 /**
  * Parse the default value of an OCTET_STRING. CiA 306 writes it as
  * hexadecimal bytes with no 0x prefix. A 0x prefix and white space between
- * the bytes are also accepted.
+ * the bytes are also accepted. If the number of digits is odd, the first
+ * byte gets a leading zero, so that 0 is one byte 0x00.
  * @param {string} value - the default value.
  * @returns {number[]} the bytes.
- * @throws {Error} if the value is not hexadecimal bytes.
+ * @throws {Error} if the value is not hexadecimal digits.
  * @see CiA306 "Entry value interpretation" (§4.3)
  * @private
  */
 function parseOctets(value) {
-    const hex = String(value).trim().replace(/^0x/i, '').replace(/\s+/g, '');
+    let hex = String(value).trim().replace(/^0x/i, '').replace(/\s+/g, '');
+    if (hex.length % 2 === 1) {
+        hex = '0' + hex;
+    }
     if (!/^([0-9a-f]{2})*$/i.test(hex)) {
         throw new Error(`${value} is not a sequence of hexadecimal bytes`);
     }
